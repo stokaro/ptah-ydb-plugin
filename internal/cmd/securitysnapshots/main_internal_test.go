@@ -1,7 +1,7 @@
 package main
 
 // White-box testing required: the source updater's review decision
-// is private to this command.
+// and the score type it reads are private to this command.
 
 import (
 	"crypto/sha256"
@@ -142,6 +142,9 @@ func TestScore_ReadsNullAsNoScore(t *testing.T) {
 
 // TestScore_FailurePath refuses a JSON number and a string outside the
 // grammar, so neither is rounded or written back in a form the host refuses.
+// The grammar is stricter than the host's on purpose: the tool reads only its
+// own reviewed file, so it refuses a space or a leading zero rather than
+// normalizing it.
 func TestScore_FailurePath(t *testing.T) {
 	for _, tc := range []struct {
 		name, cvss, want string
@@ -153,6 +156,8 @@ func TestScore_FailurePath(t *testing.T) {
 		{name: "a sign", cvss: `"-1.0"`, want: `.*cvss "-1\.0" is not a score.*`},
 		{name: "an exponent", cvss: `"9e0"`, want: `.*cvss "9e0" is not a score.*`},
 		{name: "an empty string", cvss: `""`, want: `.*cvss "" is not a score.*`},
+		{name: "surrounding space", cvss: `" 8.0"`, want: `.*cvss " 8\.0" is not a score.*`},
+		{name: "a leading zero", cvss: `"08"`, want: `.*cvss "08" is not a score.*`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := testcheck.New(t)
