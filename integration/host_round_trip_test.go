@@ -78,7 +78,7 @@ func roundTripSchema(directory string, capabilities map[string]bool) string {
 		"  orders:\n    schema: {dir}\n    primary_key: [tenant, id]\n    columns:\n      tenant: {type: TEXT, not_null: true}\n      id: {type: BIGINT, not_null: true}\n"+
 		"      amount: {type: \"DECIMAL(22,9)\", default: \"1.5\"}\n      note: {type: TEXT}\n    indexes:\n      idx_orders_amount: {fields: [amount]}\n"+
 		"  events:\n    schema: {dir}/archive\n    columns:\n      id: {type: BIGINT, primary: true}\n      payload: {type: TEXT}\n"+
-		"  \"tick`name.with.dot\":\n    schema: {dir}\n    columns:\n      id: {type: INTEGER, primary: true}\n      weird-col: {type: TEXT}\n", "{dir}", directory)
+		"  '\"tick`name.with.dot\"':\n    schema: {dir}\n    columns:\n      id: {type: INTEGER, primary: true}\n      weird-col: {type: TEXT}\n", "{dir}", directory)
 }
 
 // builtTable is what the server built of a table: its key, each column as
