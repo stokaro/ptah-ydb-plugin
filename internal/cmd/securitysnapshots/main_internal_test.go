@@ -1,7 +1,7 @@
 package main
 
 // White-box testing required: the source updater's review decision
-// is private to this command.
+// and the score type it reads are private to this command.
 
 import (
 	"crypto/sha256"
@@ -94,4 +94,75 @@ func TestChangedSourceWithoutAdvisoriesIsRefused(t *testing.T) {
 	path, _ := testSnapshot(t, before, now)
 	c.Assert(update(path, []byte("---\nrevision: second\n---\n# Security changelog\nNo advisory records\n"), now), qt.ErrorMatches, "changed source contains no CVE IDs")
 	c.Assert(update(path, []byte("missing heading"), now), qt.ErrorMatches, "YDB security changelog heading missing")
+}
+
+// reviewedAdvisory is a reviewed snapshot with one advisory whose cvss field
+// is written as the given JSON value.
+func reviewedAdvisory(cvss string) []byte {
+	return []byte(`{"schema_version":2,"product":"ydb","source":"` + sourceURL + `","retrieved_at":"2026-11-11T12:00:00Z",` +
+		`"source_sha256":"a","advisory_content_sha256":"b","coverage":"complete",` +
+		`"advisories":[{"id":"CVE-2026-10549","component":"server","description":"d","url":"u","cvss":` + cvss + `,"ranges":[]}]}`)
+}
+
+// TestScore_HappyPath reads a reviewed score and writes it back as a string
+// with one digit after the point, as the host reads it.
+func TestScore_HappyPath(t *testing.T) {
+	for _, tc := range []struct {
+		name, cvss, want string
+	}{
+		{name: "one digit after the point", cvss: `"9.8"`, want: `"cvss": "9.8"`},
+		{name: "a zero tenth", cvss: `"8.0"`, want: `"cvss": "8.0"`},
+		{name: "no point", cvss: `"8"`, want: `"cvss": "8.0"`},
+		{name: "the highest score", cvss: `"10.0"`, want: `"cvss": "10.0"`},
+		{name: "zero", cvss: `"0.0"`, want: `"cvss": "0.0"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testcheck.New(t)
+			var current snapshot
+			c.Assert(json.Unmarshal(reviewedAdvisory(tc.cvss), &current), qt.IsNil)
+			path := filepath.Join(t.TempDir(), "ydb.json")
+			c.Assert(writeJSON(path, current), qt.IsNil)
+			data, err := os.ReadFile(path)
+			c.Assert(err, qt.IsNil)
+			c.Assert(string(data), qt.Contains, tc.want)
+		})
+	}
+}
+
+// TestScore_ReadsNullAsNoScore keeps an advisory without a score without one.
+func TestScore_ReadsNullAsNoScore(t *testing.T) {
+	c := testcheck.New(t)
+	var current snapshot
+	c.Assert(json.Unmarshal(reviewedAdvisory(`null`), &current), qt.IsNil)
+	c.Assert(current.Advisories[0].CVSS, qt.IsNil)
+	data, err := json.Marshal(current)
+	c.Assert(err, qt.IsNil)
+	c.Assert(string(data), qt.Not(qt.Contains), `"cvss"`)
+}
+
+// TestScore_FailurePath refuses a JSON number and a string outside the
+// grammar, so neither is rounded or written back in a form the host refuses.
+// The grammar is stricter than the host's on purpose: the tool reads only its
+// own reviewed file, so it refuses a space or a leading zero rather than
+// normalizing it.
+func TestScore_FailurePath(t *testing.T) {
+	for _, tc := range []struct {
+		name, cvss, want string
+	}{
+		{name: "a JSON number", cvss: `9.8`, want: `.*cvss 9\.8 is not a JSON string.*`},
+		{name: "a whole JSON number", cvss: `8`, want: `.*cvss 8 is not a JSON string.*`},
+		{name: "two digits after the point", cvss: `"8.85"`, want: `.*cvss "8\.85" is not a score.*`},
+		{name: "above ten", cvss: `"10.1"`, want: `.*cvss "10\.1" is not a score.*`},
+		{name: "a sign", cvss: `"-1.0"`, want: `.*cvss "-1\.0" is not a score.*`},
+		{name: "an exponent", cvss: `"9e0"`, want: `.*cvss "9e0" is not a score.*`},
+		{name: "an empty string", cvss: `""`, want: `.*cvss "" is not a score.*`},
+		{name: "surrounding space", cvss: `" 8.0"`, want: `.*cvss " 8\.0" is not a score.*`},
+		{name: "a leading zero", cvss: `"08"`, want: `.*cvss "08" is not a score.*`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testcheck.New(t)
+			var current snapshot
+			c.Assert(json.Unmarshal(reviewedAdvisory(tc.cvss), &current), qt.ErrorMatches, tc.want)
+		})
+	}
 }

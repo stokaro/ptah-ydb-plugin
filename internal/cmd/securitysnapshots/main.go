@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -26,7 +27,34 @@ const (
 	refreshInterval = 14 * 24 * time.Hour
 )
 
-var cveID = regexp.MustCompile(`CVE-[0-9]{4}-[0-9]{4,}`)
+var (
+	cveID        = regexp.MustCompile(`CVE-[0-9]{4}-[0-9]{4,}`)
+	scoreGrammar = regexp.MustCompile(`^(10(\.0)?|[0-9](\.[0-9])?)$`)
+)
+
+// score is an advisory's CVSS base score in the form the Ptah host reads: a
+// JSON string with one digit after the point, from "0.0" to "10.0". A score
+// written without the point, "8", is kept as "8.0". A JSON number is refused,
+// because most readers decode it as a binary float and a writer can drop the
+// zero tenth, and so is a string outside that grammar, which is refused rather
+// than rounded.
+type score string
+
+// UnmarshalJSON reads a score from a JSON string and refuses anything else.
+func (s *score) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return fmt.Errorf("cvss %s is not a JSON string such as \"9.8\"", data)
+	}
+	if !scoreGrammar.MatchString(text) {
+		return fmt.Errorf("cvss %q is not a score from 0.0 to 10.0 with one digit after the point", text)
+	}
+	if !strings.Contains(text, ".") {
+		text += ".0"
+	}
+	*s = score(text)
+	return nil
+}
 
 type snapshot struct {
 	SchemaVersion         int       `json:"schema_version"`
@@ -42,11 +70,11 @@ type snapshot struct {
 		Reason string `json:"reason"`
 	} `json:"out_of_scope,omitempty"`
 	Advisories []struct {
-		ID          string   `json:"id"`
-		Component   string   `json:"component"`
-		Description string   `json:"description"`
-		URL         string   `json:"url"`
-		CVSS        *float64 `json:"cvss,omitempty"`
+		ID          string `json:"id"`
+		Component   string `json:"component"`
+		Description string `json:"description"`
+		URL         string `json:"url"`
+		CVSS        *score `json:"cvss,omitempty"`
 		Ranges      []struct {
 			Line  string `json:"line"`
 			From  string `json:"from"`
