@@ -54,6 +54,20 @@ func TestReadSources_HappyPath(t *testing.T) {
 		{name: "a pragma assigned", text: `PRAGMA TablePathPrefix = "/local/app"; SELECT * FROM items`,
 			prefix: "/local/app", sources: []string{"items"},
 			selects: []string{"SELECT * FROM items"}},
+		// The check a migration file carries before a column type change
+		// that rounds a value compares with IS DISTINCT FROM, whose FROM an
+		// expression follows rather than a source.
+		{name: "a comparison by IS DISTINCT FROM",
+			text:    "SELECT CASE WHEN EXISTS (SELECT 1 FROM `d/items` WHERE `n` IS DISTINCT FROM CAST(CAST(`n` AS Int32) AS Int64)) THEN 0 ELSE 1 END",
+			sources: []string{"d/items"},
+			selects: []string{"SELECT CASE WHEN EXISTS (SELECT 1 FROM `d/items` WHERE `n` IS DISTINCT FROM CAST(CAST(`n` AS Int32) AS Int64)) THEN 0 ELSE 1 END"}},
+		{name: "a subquery after IS NOT DISTINCT FROM",
+			text:    "SELECT 1 FROM `a` WHERE x IS NOT DISTINCT FROM (SELECT MAX(x) FROM `b`)",
+			sources: []string{"a", "b"},
+			selects: []string{"SELECT 1 FROM `a` WHERE x IS NOT DISTINCT FROM (SELECT MAX(x) FROM `b`)"}},
+		{name: "a comparison in the result list before the source",
+			text: "SELECT x IS DISTINCT FROM y, z FROM `a`", sources: []string{"a"},
+			selects: []string{"SELECT x IS DISTINCT FROM y, z FROM `a`"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,6 +102,11 @@ func TestReadSources_FailurePath(t *testing.T) {
 		{name: "a write", text: "SELECT 1; DELETE FROM `t`", want: `the objects a YDB query reads cannot be named from its text: a YDB statement is proved read-only only when it is one SELECT`},
 		{name: "a source hidden behind a number", text: "SELECT 1uFROM `t`", want: `.*is written against the number 1u`},
 		{name: "nothing after FROM", text: "SELECT * FROM", want: `.*: a source position holds nothing`},
+		{name: "a table function in a subquery after IS DISTINCT FROM",
+			text: "SELECT 1 FROM `a` WHERE x IS DISTINCT FROM (SELECT 1 FROM AS_TABLE($rows))",
+			want: `.*: AS_TABLE is called at a source position`},
+		{name: "a table function after a FROM that DISTINCT alone precedes",
+			text: "SELECT DISTINCT FROM AS_TABLE($rows)", want: `.*: AS_TABLE is called at a source position`},
 		// The rows below are ported from the host's
 		// TestValidateCheckAssertionStatically_YDB_FailurePath.
 		{name: "a file listing", text: `SELECT ListLength(Files("dir"))`, want: `the query calls FILES, whose effects cannot be proved local to the database`},

@@ -159,7 +159,7 @@ func yqlSourceNames(tokens []yql.Token) ([]string, error) {
 		case token.Type == yql.TokenIdentifier && slices.Contains(sourceListEnds, strings.ToUpper(token.Value)):
 			delete(lists, depth)
 		}
-		anchor := isKeyword(token, "FROM") || isKeyword(token, "JOIN")
+		anchor := (isKeyword(token, "FROM") && !distinctFrom(tokens, i)) || isKeyword(token, "JOIN")
 		if anchor {
 			lists[depth] = true
 		}
@@ -175,6 +175,24 @@ func yqlSourceNames(tokens []yql.Token) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// distinctFrom reports the FROM at tokens[i] of the comparison IS DISTINCT
+// FROM or IS NOT DISTINCT FROM, which an expression follows rather than a
+// source: YQL reads `n IS DISTINCT FROM CAST(n AS Int32)` as a comparison,
+// and a name there as a column. The check a migration file carries before a
+// column type change that rounds a value is written that way (see the
+// engine's rounding conditions in package backend). A subquery in the
+// expression starts with its own FROM, which the walk still reads.
+func distinctFrom(tokens []yql.Token, i int) bool {
+	if i < 2 || !isKeyword(tokens[i-1], "DISTINCT") {
+		return false
+	}
+	is := i - 2
+	if isKeyword(tokens[is], "NOT") {
+		is--
+	}
+	return is >= 0 && isKeyword(tokens[is], "IS")
 }
 
 // yqlSourceName names the source starting at i: empty for a subquery, whose

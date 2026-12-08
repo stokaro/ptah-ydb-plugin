@@ -185,6 +185,11 @@ func providerFeatures() []string {
 		// a capability the cluster's feature flags refine; see
 		// connectionCapabilitySource.
 		provider.ConnectionCapabilitySourceFeature,
+		// A column type change that rounds or cuts a value is planned once
+		// the host has read the rows with the engine's conditions, and a
+		// generated migration carries the check that reads them; see
+		// rounding.
+		provider.RoundingFeature,
 		provider.DevDatabaseFeature,
 		provider.LintFeature,
 		provider.TypeRowsFeature,
@@ -762,6 +767,7 @@ func buildDescription() *protocol.Description {
 				QueryDialect:               queryDialect(),
 				DefaultCapabilities:        defaultCapabilities(),
 				ConnectionCapabilitySource: connectionCapabilitySource,
+				Rounding:                   rounding(),
 				SqlSchema:                  sqlSchemaDeclaration(),
 				Features:                   engineFeatures(),
 				AdvisorySnapshotJson:       vulnerability.Snapshot(),
