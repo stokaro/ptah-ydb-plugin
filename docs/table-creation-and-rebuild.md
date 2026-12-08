@@ -432,6 +432,39 @@ FROM`, so a NULL that `CAST` returns for a value counts as well.
 - A host that does not list `engine.rounding` refuses such a change unless
   asked with that flag.
 
+The host decides from the two type names, and it reads a name as it is
+spelled. Several YDB names hold other values than the host's type of that
+name, or name no type the host knows. So the engine also states readings
+(contract 26.6, `engine.rounding-readings`): each maps a YDB name to the
+host's spelling of a type that holds the same values. The host reads the
+change through the reading and never writes the reading into a statement; the
+condition and the copy still use the YDB type.
+
+| YDB type | Reading | Measured on 26.2.1.14 |
+| --- | --- | --- |
+| `Float` | `float4` | 16777217 reads 16777216 |
+| `Double` | `float8` | 9007199254740993 reads 9007199254740992 |
+| `Datetime` | `timestamp(0)` | whole seconds |
+| `Timestamp` | `timestamp(6)` | 10:00:00.1234567 reads 10:00:00.123456 |
+| `Datetime64` | `datetime64(0)` | whole seconds, wider range |
+| `Timestamp64` | `datetime64(6)` | six digits, wider range |
+| `Interval` | `interval day(5) to second(6)` | microseconds, up to 49672 days |
+| `Interval64` | `interval day(9) to second(6)` | microseconds, up to 106751616 days |
+| `Utf8` | `text` | text |
+| `String` | `bytea` | bytes |
+
+With the readings, `Double` to `Float` keeps fewer significant digits and
+`Timestamp` to `Datetime` drops the fraction of a second, so both get the
+check. `Int32` to `Utf8` and `Interval` to `Interval64` keep every value and
+get none. A change between a type that holds numbers or times and a type with
+no reading the host reads, such as `Int32` to `Json`, is refused unless asked
+with `--allow-value-rounding`. The integer names, `Date`, `Date32` and the
+serial types need no reading: the host reads them as YDB spells them.
+
+A host that does not list `engine.rounding-readings` receives the conditions
+without the readings. It plans each type change the provider reports and
+writes no check where it cannot read a name.
+
 The new table keeps the old table's attributes, and with them the comments Ptah
 keeps there, and each storage setting the declaration does not state, as the
 old table holds it: every column family, the default one and one no column
