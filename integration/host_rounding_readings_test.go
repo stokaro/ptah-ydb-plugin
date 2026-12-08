@@ -84,6 +84,18 @@ func TestHostChecksAChangeAReadingRounds_HappyPath(t *testing.T) {
 		{name: "a wide timestamp under a wide datetime", from: "Timestamp64", to: "Datetime64", value: "Timestamp64('2024-01-01T10:00:00Z')",
 			needs: "wide_date_time_types", note: "goes from Timestamp64 to Datetime64, which keeps fewer digits after the point",
 			check: "`n` IS DISTINCT FROM CAST(CAST(`n` AS Datetime64) AS Timestamp64)", want: "Optional<Datetime64>"},
+		{name: "a datetime under an integer", from: "Datetime", to: "Int64", value: "Datetime('2024-01-01T10:00:01Z')",
+			note:  "goes from Datetime to Int64, which converts a time to a number",
+			check: "`n` IS DISTINCT FROM CAST(CAST(`n` AS Int64) AS Datetime)", want: "Optional<Int64>"},
+		{name: "a wide datetime under a datetime it fits", from: "Datetime64", to: "Datetime", value: "Datetime64('2024-01-01T10:00:01Z')",
+			needs: "wide_date_time_types", note: "goes from Datetime64 to Datetime, which holds fewer values than the type the column holds",
+			check: "`n` IS DISTINCT FROM CAST(CAST(`n` AS Datetime) AS Datetime64)", want: "Optional<Datetime>"},
+		{name: "a wide interval under an interval it fits", from: "Interval64", to: "Interval", value: "Interval64('P2D')",
+			needs: "wide_date_time_types", note: "goes from Interval64 to Interval, which holds fewer values than the type the column holds",
+			check: "`n` IS DISTINCT FROM CAST(CAST(`n` AS Interval) AS Interval64)", want: "Optional<Interval>"},
+		{name: "an integer under a datetime", from: "Int64", to: "Datetime", value: "1704103201l",
+			note:  "goes from Int64 to Datetime, which converts a number to a time",
+			check: "`n` IS DISTINCT FROM CAST(CAST(`n` AS Datetime) AS Int64)", want: "Optional<Datetime>"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -121,6 +133,17 @@ func TestHostRefusesAChangeAReadingRounds_FailurePath(t *testing.T) {
 		{name: "a wide timestamp under a wide datetime", from: "Timestamp64", to: "Datetime64", value: "Timestamp64('2024-01-01T10:00:00.123456Z')",
 			needs: "wide_date_time_types",
 			want:  "refusing a type change that keeps fewer digits after the point while the table holds values it would change", held: "Optional<Timestamp64>"},
+		{name: "a wide datetime under a datetime", from: "Datetime64", to: "Datetime", value: "Datetime64('1950-01-01T10:00:00Z')",
+			needs: "wide_date_time_types",
+			want:  "refusing a type change that holds fewer values than the type the column holds while the table holds values it would change", held: "Optional<Datetime64>"},
+		{name: "a wide date under a date", from: "Date32", to: "Date", value: "Date32('1950-01-01')",
+			needs: "wide_date_time_types",
+			want:  "refusing a type change that holds fewer values than the type the column holds while the table holds values it would change", held: "Optional<Date32>"},
+		{name: "a wide interval under an interval", from: "Interval64", to: "Interval", value: "Interval64('P50000D')",
+			needs: "wide_date_time_types",
+			want:  "refusing a type change that holds fewer values than the type the column holds while the table holds values it would change", held: "Optional<Interval64>"},
+		{name: "an integer under a datetime", from: "Int64", to: "Datetime", value: "-5l",
+			want: "refusing a type change that converts a number to a time while the table holds values it would change", held: "Optional<Int64>"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -161,4 +184,37 @@ func TestHostRefusesAChangeToATypeWithoutAReading_FailurePath(t *testing.T) {
 	c.Assert(refused, qt.Contains, `refusing a type change that converts from or to a type Ptah reads no values of while the table holds values it would change: column "n" of table "`+directory+`.items" from Int32 to Json, where 1 row holds a value that Ptah cannot tell the new type keeps.`)
 	c.Assert(up+down, qt.Equals, "")
 	c.Assert(heldColumnTypes(c, f.opened, absolute)["n"], qt.Equals, "Optional<Int32>")
+}
+
+// YDB's CAST takes no Float back to a Datetime, so the host reads no values of
+// the change and counts every value that is not NULL. Over a value `schema
+// apply` refuses and the column keeps its type.
+func TestHostCountsATimeUnderAFloat_FailurePath(t *testing.T) {
+	c := testcheck.New(t)
+	requireHostNegotiates(c, provider.RoundingReadingsFeature)
+	directory, absolute, after, f := hostRebuildFixtureOf(c, "Datetime", "Float", "(1l, Datetime('2024-01-01T09:59:28Z'))")
+
+	refused, err := hostCommand(c, "schema", "apply", "--db-url", os.Getenv("PTAH_YDB_TEST_URL"), "--root-dir", after, "--schemas", directory,
+		"--auto-approve", "--tx-mode", "none", "--allow-table-rebuild")
+
+	c.Assert(err, qt.IsNotNil, qt.Commentf("schema apply:\n%s", refused))
+	c.Assert(refused, qt.Contains, "refusing a type change that converts from or to a type Ptah reads no values of while the table holds values it would change")
+	c.Assert(refused, qt.Contains, `column "n" of table "`+directory+`.items" from Datetime to Float (a time and a float or a decimal`)
+	c.Assert(refused, qt.Contains, "where 1 row holds a value that Ptah cannot tell the new type keeps")
+	c.Assert(heldColumnTypes(c, f.opened, absolute)["n"], qt.Equals, "Optional<Datetime>")
+}
+
+// Over NULL alone the generated migration carries the IS NOT NULL check, and
+// `migrations up` applies it.
+func TestHostCountsATimeUnderAFloat_HappyPath(t *testing.T) {
+	c := testcheck.New(t)
+	requireHostNegotiates(c, provider.RoundingReadingsFeature)
+	directory, absolute, after, f := hostRebuildFixtureOf(c, "Datetime", "Float", "(1l, NULL)")
+
+	migrations, up, _ := hostRebuildMigration(c, directory, after, f)
+	applied, err := hostMigrate(c, directory, migrations, "migrations", "up")
+
+	c.Assert(up, qt.Contains, "`n` IS NOT NULL")
+	c.Assert(err, qt.IsNil, qt.Commentf("up:\n%s", applied))
+	c.Assert(heldColumnTypes(c, f.opened, absolute)["n"], qt.Equals, "Optional<Float>")
 }
