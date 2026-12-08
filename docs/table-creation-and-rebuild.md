@@ -417,17 +417,20 @@ and 1235 as `Int32`), keeps the whole part of a `Double` put under an integer
 type, and gives `inf` for a decimal too large for a smaller one. The copy
 stores these as they come. So the engine states the condition that finds such
 a row (contract 26.5, `engine.rounding`), and the host decides which type
-change needs it: the value converted to the new type and read back in the
-type the column holds, compared with `IS DISTINCT FROM`, so that a NULL
-`CAST` returns for a value counts as well. A migration file that
-`migrations generate` writes carries the check before the rebuild, in the up
-or the down file that narrows the column, and `migrations up` or `down`
-refuses the file while a row would change, before any of its statements runs.
-`--allow-value-rounding` writes the file with a note in place of the check.
-Ptah v0.40.0 also reads the rows before `schema apply` or `migrations
-generate` plans such a change, with a query YQL refuses (`ELSE is required`),
-so there the change still needs `--allow-value-rounding`. A host that does
-not list `engine.rounding` refuses such a change unless asked with that flag.
+change needs it. The condition converts the value to the new type, reads it
+back in the type the column holds and compares the two with `IS DISTINCT
+FROM`, so a NULL that `CAST` returns for a value counts as well.
+
+- A migration file that `migrations generate` writes carries the check before
+  the rebuild, in the up or the down file that narrows the column.
+  `migrations up` or `down` refuses the file while a row would change, before
+  any of its statements runs.
+- `--allow-value-rounding` writes the file with a note in place of the check.
+- Ptah v0.40.0 also reads the rows before `schema apply` or `migrations
+  generate` plans such a change, with a query YQL refuses (`ELSE is
+  required`), so there the change still needs `--allow-value-rounding`.
+- A host that does not list `engine.rounding` refuses such a change unless
+  asked with that flag.
 
 The new table keeps the old table's attributes, and with them the comments Ptah
 keeps there, and each storage setting the declaration does not state, as the
