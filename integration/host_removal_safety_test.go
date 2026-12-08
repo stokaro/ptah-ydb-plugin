@@ -60,7 +60,9 @@ func removalFixture(c *qt.C) (directory, declaration string) {
 // the files. --check-destructive refuses that generation, whose one
 // destructive statement is the DROP VIEW. The user states an empty member_of,
 // which is what makes the declaration own its memberships: a role that states
-// none keeps every membership the server holds, and nothing is revoked.
+// none keeps every membership the server holds, and nothing is revoked. The
+// report lists the statements in plan order, and the host removes a
+// membership with the other membership changes, after the view is dropped.
 func TestHostRatesYDBRemovals_HappyPath(t *testing.T) {
 	c := testcheck.New(t)
 	directory, declaration := removalFixture(c)
@@ -82,8 +84,8 @@ func TestHostRatesYDBRemovals_HappyPath(t *testing.T) {
 	c.Assert(report.Highest, qt.Equals, "destructive")
 	c.Assert(report.Assessments, qt.DeepEquals, []removalVerdict{
 		{"*ast.RevokePrivilegeNode", "warning", "REVOKE takes away access a role may rely on"},
-		{"*ast.RevokeRoleMembershipNode", "warning", "removing a member from a role takes away the privileges it held through the role"},
 		{"*ast.DropViewNode", "destructive", "DROP VIEW removes a definition the plan cannot restore, and every query that reads the view fails"},
+		{"*ast.RevokeRoleMembershipNode", "warning", "removing a member from a role takes away the privileges it held through the role"},
 	})
 	c.Assert(checkErr, qt.IsNotNil)
 	c.Assert(checked, qt.Contains, "destructive migration statements")

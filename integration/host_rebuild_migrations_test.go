@@ -32,8 +32,10 @@ func hostRebuildMigration(c *qt.C, directory, after string, f migrationsFixture)
 // migrator run of TestYDBRebuild_PreservesTheRows: `migrations generate
 // --allow-table-rebuild` writes the rebuild into the up file, with the note
 // that rows written during it are lost, and the rebuild back into the down
-// file. `migrations up` changes the column's type and keeps the rows, and
-// `migrations down` takes the type back and keeps them again.
+// file. The down file narrows Int64 back to Int32, so it reads the rows
+// first with the engine's rounding condition, which a NULL and a value Int32
+// holds pass. `migrations up` changes the column's type and keeps the rows,
+// and `migrations down` takes the type back and keeps them again.
 func TestHostMigrationsGenerateWritesARebuild_HappyPath(t *testing.T) {
 	c := testcheck.New(t)
 	directory, absolute, after, f := hostRebuildFixture(c)
@@ -48,12 +50,39 @@ func TestHostMigrationsGenerateWritesARebuild_HappyPath(t *testing.T) {
 	c.Assert(up, qt.Contains, "CAST(`n` AS Int64)")
 	c.Assert(down, qt.Contains, "-- Rebuild of table "+directory+"/items:")
 	c.Assert(down, qt.Contains, "CAST(`n` AS Int32)")
+	c.Assert(down, qt.Contains, " IS DISTINCT FROM CAST(CAST(`n` AS Int32) AS Int64)")
 	c.Assert(upErr, qt.IsNil, qt.Commentf("up:\n%s", applied))
 	c.Assert(forward, qt.Equals, "Optional<Int64>")
 	c.Assert(forwardRows, qt.Equals, int64(2))
 	c.Assert(downErr, qt.IsNil, qt.Commentf("down:\n%s", rolledBack))
 	c.Assert(heldColumnTypes(c, f.opened, absolute)["n"], qt.Equals, "Optional<Int32>")
 	c.Assert(f.count(c, "SELECT COUNT(*) FROM `"+absolute+"` WHERE (`id` = 1l AND `n` = 10) OR (`id` = 2l AND `n` IS NULL)"), qt.Equals, int64(2))
+	c.Assert(objectsIn(heldEntries(c, f.opened, path.Join(f.database, directory))), qt.HasLen, 1)
+}
+
+// The down file of a widening rebuild narrows the column back, and a narrower
+// type can change a value without an error: CAST keeps 1 of 1.5 under Int32,
+// and the copy stores it. So the down file reads the rows first, with the
+// engine's rounding condition, and `migrations down` refuses while a row
+// would change: here `n` goes from INTEGER to DOUBLE, and a row then gains
+// 1.5. The rebuild does not start, so the table keeps its type and the row
+// its value.
+func TestHostRebuildMigrationDownChecksTheRows_FailurePath(t *testing.T) {
+	c := testcheck.New(t)
+	directory, absolute, after, f := hostRebuildFixtureOf(c, "INTEGER", "DOUBLE", "(1l, 10)")
+	migrations, _, down := hostRebuildMigration(c, directory, after, f)
+	applied, upErr := hostMigrate(c, directory, migrations, "migrations", "up")
+	c.Assert(upErr, qt.IsNil, qt.Commentf("up:\n%s", applied))
+	c.Assert(execFixtureSchema(c.Context(), f.opened.DB, "UPSERT INTO `"+absolute+"` (`id`, `n`) VALUES (2l, 1.5)"), qt.IsNil)
+
+	refused, downErr := hostMigrate(c, directory, migrations, "migrations", "down", "--target", "0", "--confirm")
+
+	c.Assert(down, qt.Contains, " IS DISTINCT FROM CAST(CAST(`n` AS Int32) AS Double)")
+	c.Assert(downErr, qt.IsNotNil, qt.Commentf("down:\n%s", refused))
+	c.Assert(refused, qt.Contains, "pre-migration check "+directory+".items.n for migration ")
+	c.Assert(refused, qt.Contains, " was not satisfied: the migration converts a column to a type that would change a value the table holds")
+	c.Assert(heldColumnTypes(c, f.opened, absolute)["n"], qt.Equals, "Optional<Double>")
+	c.Assert(f.count(c, "SELECT COUNT(*) FROM `"+absolute+"` WHERE `id` = 2l AND `n` = 1.5"), qt.Equals, int64(1))
 	c.Assert(objectsIn(heldEntries(c, f.opened, path.Join(f.database, directory))), qt.HasLen, 1)
 }
 

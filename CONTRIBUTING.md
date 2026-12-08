@@ -66,10 +66,11 @@ GOWORK=off goreleaser release --snapshot --clean
 
 ## Build and test
 
-At this revision, [`go.mod`](go.mod) pins `ptah.run/provider-sdk` v0.45.0, whose
-[contract declarations](https://github.com/stokaro/ptah/blob/provider-sdk/v0.45.0/provider-sdk/provider/contract.go)
-speak 26.0. The provider's [description](internal/backend/provider.go)
-requires 26.0 to start; later features are negotiated with the host. Lint
+At this revision, [`go.mod`](go.mod) pins `ptah.run/provider-sdk` v0.49.0, whose
+[contract declarations](https://github.com/stokaro/ptah/blob/provider-sdk/v0.49.0/provider-sdk/provider/contract.go)
+speak 26.5. The provider's [description](internal/backend/provider.go)
+requires 26.0 to start; later features are negotiated with the host, such as
+the rounding conditions of contract 26.5 (`engine.rounding`). Lint
 rules are identified by `category/name`, and `provider.ValidLintRuleName` is
 the grammar the SDK checks.
 Check those source files when changing a dependency or capability. Builds

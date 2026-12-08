@@ -61,7 +61,9 @@ func accessDifferenceDeclaration(directory string, names accessDifferenceNames) 
 // principals: the membership and the grant put back, and the membership and
 // the grant revoked. A membership in a group the declaration does not
 // declare is left alone, USERS included, which every new user joins, and so
-// is a permission a principal the declaration does not declare holds.
+// is a permission a principal the declaration does not declare holds. The
+// host adds a membership before it removes one, so a statement YDB refuses
+// leaves each member with at least the groups it held.
 func TestHostPlansTheAccessDifference_HappyPath(t *testing.T) {
 	c := testcheck.New(t)
 	opened, directory, database := lockFixture(c)
@@ -89,8 +91,8 @@ func TestHostPlansTheAccessDifference_HappyPath(t *testing.T) {
 	relative := directory + "/orders"
 	c.Assert(planned, qt.DeepEquals, []string{
 		"REVOKE 'ydb.granular.erase_row' ON `" + relative + "` FROM `" + names.app + "`",
-		"ALTER GROUP `" + names.auditors + "` DROP USER `" + names.readers + "`",
 		"ALTER GROUP `" + names.readers + "` ADD USER `" + names.app + "`",
+		"ALTER GROUP `" + names.auditors + "` DROP USER `" + names.readers + "`",
 		"GRANT 'ydb.granular.select_row' ON `" + relative + "` TO `" + names.readers + "`",
 	})
 }
