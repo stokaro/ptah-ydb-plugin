@@ -143,8 +143,10 @@ func TestHostRefusesAChangeAReadingRounds_FailurePath(t *testing.T) {
 
 // Json has no reading: it holds no number, and the host reads no values of
 // it. With readings stated, the host refuses a change between a type that
-// holds numbers and such a type unless asked to round, where without them it
-// plans what the provider answers. `migrations generate` writes nothing.
+// holds numbers and such a type while the table holds a value, unless asked
+// to round, where without readings it plans what the provider answers. The
+// fixture's one row is what makes `migrations generate` refuse and write
+// nothing.
 func TestHostRefusesAChangeToATypeWithoutAReading_FailurePath(t *testing.T) {
 	c := testcheck.New(t)
 	requireHostNegotiates(c, provider.RoundingReadingsFeature)
@@ -156,7 +158,7 @@ func TestHostRefusesAChangeToATypeWithoutAReading_FailurePath(t *testing.T) {
 	up, down := generatedPair(c, migrations)
 
 	c.Assert(err, qt.IsNotNil, qt.Commentf("migrations generate:\n%s", refused))
-	c.Assert(refused, qt.Contains, `refusing a type change from or to a type Ptah reads no values of: column "n" of table "`+directory+`.items" from Int32 to Json.`)
+	c.Assert(refused, qt.Contains, `refusing a type change that converts from or to a type Ptah reads no values of while the table holds values it would change: column "n" of table "`+directory+`.items" from Int32 to Json, where 1 row holds a value that Ptah cannot tell the new type keeps.`)
 	c.Assert(up+down, qt.Equals, "")
 	c.Assert(heldColumnTypes(c, f.opened, absolute)["n"], qt.Equals, "Optional<Int32>")
 }
