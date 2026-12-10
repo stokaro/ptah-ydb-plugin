@@ -190,6 +190,9 @@ func providerFeatures() []string {
 		// generated migration carries the check that reads them; see
 		// rounding.
 		provider.RoundingFeature,
+		// The host reads a YDB type name through the type of the same values
+		// it knows, such as Float as a 32-bit float; see readings.
+		provider.RoundingReadingsFeature,
 		provider.DevDatabaseFeature,
 		provider.LintFeature,
 		provider.TypeRowsFeature,

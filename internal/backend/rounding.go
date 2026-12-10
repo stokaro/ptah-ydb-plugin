@@ -41,5 +41,49 @@ func rounding() *protocol.EngineRounding {
 		Temporal:  roundTrip,
 		RoundTrip: roundTrip,
 		Domains:   map[string]string{"decimal": "Decimal{args}"},
+		Readings:  readings(),
+	}
+}
+
+// readings maps each YDB type name the host would read as other values, or
+// not read at all, to the host's spelling of a type that holds the same values
+// (contract 26.6, engine.rounding-readings). The host reads the kind, size and
+// precision of a type change from the spelling and never writes it into a
+// statement: the conditions still convert with the YDB type. Measured on
+// 26.2.1.14:
+//
+//   - Float is a 32-bit float: 16777217 reads 16777216, and 0.1 of a Double
+//     reads 0.10000000149011612 back from a Float. Double keeps 53 bits:
+//     9007199254740993 reads 9007199254740992.
+//   - Datetime and Datetime64 keep whole seconds, Timestamp and Timestamp64
+//     six digits after the point: 10:00:00.1234567 reads 10:00:00.123456 as
+//     either Timestamp, and 10:00:00 as either Datetime. Datetime and
+//     Timestamp end at 2105-12-31 and start at 1970. The 64-bit types hold
+//     1900-01-01, which reads NULL under the narrow ones, as the host reads a
+//     DateTime64 to hold a wider range than a timestamp.
+//   - Interval and Interval64 keep microseconds: PT1.123456S reads 1123456.
+//     Interval ends at 49672 days and Interval64 at 106751616 days, five and
+//     nine digits of days.
+//   - Utf8 holds text, and String holds bytes, which the host would read as
+//     text.
+//
+// The other names need none. The host reads Int8 to Uint64 by YDB's own
+// spellings, Date and Date32 as a narrow and a wide date, and the serial
+// types as integers of their size. A reading of Decimal would replace the
+// precision and scale a column declares. DyNumber holds 38 significant
+// digits under an exponent no host type matches, and Bool, Json,
+// JsonDocument, Yson and Uuid hold no number or time a type change can round.
+func readings() map[string]string {
+	return map[string]string{
+		"float":       "float4",
+		"double":      "float8",
+		"datetime":    "timestamp(0)",
+		"timestamp":   "timestamp(6)",
+		"datetime64":  "datetime64(0)",
+		"timestamp64": "datetime64(6)",
+		"interval":    "interval day(5) to second(6)",
+		"interval64":  "interval day(9) to second(6)",
+		"utf8":        "text",
+		"string":      "bytea",
 	}
 }
