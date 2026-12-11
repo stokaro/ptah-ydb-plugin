@@ -26,21 +26,26 @@ import (
 // of the number; Interval64 keeps the microseconds of an Interval and nine
 // digits of days where Interval keeps five; Datetime64 keeps the whole seconds
 // of a Datetime over a wider range. The down file of a wide type takes the
-// column back to the narrower one, which holds fewer values, and carries the
-// check that TestHostChecksAChangeAReadingRounds_HappyPath pins for that
-// direction. Without its reading Utf8 or Interval64 is a name the host reads
+// column back to the narrower one, which holds fewer values, so it carries a
+// check that each value survives the narrower type. The down file of Int32
+// under Utf8 casts the text back to Int32; the check that direction lacks is
+// stokaro/ptah#7416, so the row asserts the cast and nothing about a check.
+// Without its reading Utf8 or Interval64 is a name the host reads
 // no values of, and the generation is refused; a bare Interval or Datetime64
 // is read with fewer or more digits than it keeps, and the up file carries a
 // check that cannot fail.
 func TestHostReadsAChangeAReadingKeeps_HappyPath(t *testing.T) {
 	tests := []struct {
-		name, from, to, value, needs, want string
+		name, from, to, value, needs, want, down string
 	}{
-		{name: "an integer under text", from: "Int32", to: "Utf8", value: "7", want: "Optional<Utf8>"},
+		{name: "an integer under text", from: "Int32", to: "Utf8", value: "7", want: "Optional<Utf8>",
+			down: "CAST(`n` AS Int32)"},
 		{name: "an interval under a wide interval", from: "Interval", to: "Interval64", value: "Interval('PT1.123456S')",
-			needs: "wide_date_time_types", want: "Optional<Interval64>"},
+			needs: "wide_date_time_types", want: "Optional<Interval64>",
+			down: "`n` IS DISTINCT FROM CAST(CAST(`n` AS Interval) AS Interval64)"},
 		{name: "a datetime under a wide datetime", from: "Datetime", to: "Datetime64", value: "Datetime('2024-01-01T10:00:00Z')",
-			needs: "wide_date_time_types", want: "Optional<Datetime64>"},
+			needs: "wide_date_time_types", want: "Optional<Datetime64>",
+			down: "`n` IS DISTINCT FROM CAST(CAST(`n` AS Datetime) AS Datetime64)"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -49,11 +54,12 @@ func TestHostReadsAChangeAReadingKeeps_HappyPath(t *testing.T) {
 			requireCapability(c, targetCapabilities(c), test.needs)
 			directory, absolute, after, f := hostRebuildFixtureOf(c, test.from, test.to, "(1l, "+test.value+")")
 
-			migrations, up, _ := hostRebuildMigration(c, directory, after, f)
+			migrations, up, down := hostRebuildMigration(c, directory, after, f)
 			applied, err := hostMigrate(c, directory, migrations, "migrations", "up")
 
 			c.Assert(up, qt.Contains, "CAST(`n` AS "+test.to+")")
 			c.Assert(up, qt.Not(qt.Contains), "+ptah check")
+			c.Assert(down, qt.Contains, test.down)
 			c.Assert(err, qt.IsNil, qt.Commentf("up:\n%s", applied))
 			c.Assert(heldColumnTypes(c, f.opened, absolute)["n"], qt.Equals, test.want)
 			c.Assert(f.count(c, "SELECT COUNT(*) FROM `"+absolute+"` WHERE `n` IS NOT NULL"), qt.Equals, int64(1))

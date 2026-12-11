@@ -457,9 +457,10 @@ With the readings, `Double` to `Float`, `Timestamp` to `Datetime` and a wide
 type under a narrower one, such as `Interval64` to `Interval`, get the check.
 `Int32` to `Utf8` and `Interval` to `Interval64` keep every value and get
 none; the down file of the second narrows the column back and gets one. Text
-under a number, such as `Utf8` to `Int64`, and a change between a number and
-a type the host does not read, such as `Int32` to `Json`, are refused while a
-row holds a value, unless asked with `--allow-value-rounding`. The integer
+or bytes under a number or a time, such as `Utf8` to `Int64`, and a change
+between a type that holds numbers or times and a type the host does not read,
+such as `Int32` to `Json`, are refused while a row holds a value, unless asked
+with `--allow-value-rounding`. The integer
 names, `Date`, `Date32` and the serial types need no reading: the host reads
 them as YDB spells them.
 
