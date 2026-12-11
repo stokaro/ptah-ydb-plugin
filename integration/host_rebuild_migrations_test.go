@@ -14,15 +14,16 @@ import (
 )
 
 // hostRebuildMigration is the migration `migrations generate
-// --allow-table-rebuild` writes for hostRebuildFixture's change, the
-// directory it is in and its text. The revision table goes in the fixture
-// directory, which the cleanup empties.
-func hostRebuildMigration(c *qt.C, directory, after string, f migrationsFixture) (migrations, up, down string) {
+// --allow-table-rebuild` writes for hostRebuildFixture's change, with flags
+// after the others, the directory it is in and its text. The revision table
+// goes in the fixture directory, which the cleanup empties.
+func hostRebuildMigration(c *qt.C, directory, after string, f migrationsFixture, flags ...string) (migrations, up, down string) {
 	c.Helper()
 	emptyAtCleanup(c, f.opened, path.Join(f.database, f.dir))
 	migrations = c.TempDir()
-	generated, err := hostCommand(c, "migrations", "generate", "--db-url", os.Getenv("PTAH_YDB_TEST_URL"), "--root-dir", after, "--schemas", directory,
-		"--migrations-dir", migrations, "--name", "rebuild", "--allow-table-rebuild")
+	args := []string{"migrations", "generate", "--db-url", os.Getenv("PTAH_YDB_TEST_URL"), "--root-dir", after, "--schemas", directory,
+		"--migrations-dir", migrations, "--name", "rebuild", "--allow-table-rebuild"}
+	generated, err := hostCommand(c, append(args, flags...)...)
 	c.Assert(err, qt.IsNil, qt.Commentf("migrations generate --allow-table-rebuild:\n%s", generated))
 	up, down = generatedPair(c, migrations)
 	return migrations, up, down
@@ -129,11 +130,15 @@ func TestHostResumesARebuildAfterAFailureAfterTheCopy_HappyPath(t *testing.T) {
 // which is one data query, so nothing is copied, the old table keeps its type
 // and its rows, and the revision records the run as failed at the copy. Once
 // the row is fixed, a rerun with --allow-dirty resumes at the copy and
-// completes the rebuild.
+// completes the rebuild. The generation asks for the change with
+// --allow-value-rounding: a host that reads YDB's type names refuses text
+// under a number while the table holds text
+// (TestHostRefusesTextUnderANumber_FailurePath), and the copy is what this
+// test stops.
 func TestHostResumesARebuildAfterAFailedConversion_HappyPath(t *testing.T) {
 	c := testcheck.New(t)
 	directory, absolute, after, f := hostRebuildFixtureOf(c, "TEXT", "BIGINT", "(1l, 'x'u), (2l, '5'u)")
-	migrations, _, _ := hostRebuildMigration(c, directory, after, f)
+	migrations, _, _ := hostRebuildMigration(c, directory, after, f, "--allow-value-rounding")
 	scratch := path.Join(f.database, directory, "__ptah_rebuild_items")
 
 	failure, failErr := hostMigrate(c, directory, migrations, "migrations", "up")
