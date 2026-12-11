@@ -453,13 +453,16 @@ condition and the copy still use the YDB type.
 | `Utf8` | `text` | text |
 | `String` | `bytea` | bytes |
 
-With the readings, `Double` to `Float` keeps fewer significant digits and
-`Timestamp` to `Datetime` drops the fraction of a second, so both get the
-check. `Int32` to `Utf8` and `Interval` to `Interval64` keep every value and
-get none. A change between a type that holds numbers or times and a type with
-no reading the host reads, such as `Int32` to `Json`, is refused unless asked
-with `--allow-value-rounding`. The integer names, `Date`, `Date32` and the
-serial types need no reading: the host reads them as YDB spells them.
+With the readings, `Double` to `Float`, `Timestamp` to `Datetime` and a wide
+type under a narrower one, such as `Interval64` to `Interval`, get the check.
+`Int32` to `Utf8` and `Interval` to `Interval64` keep every value and get
+none; the down file of the second narrows the column back and gets one. Text
+or bytes under a number or a time, such as `Utf8` to `Int64`, and a change
+between a type that holds numbers or times and a type the host does not read,
+such as `Int32` to `Json`, are refused while a row holds a value, unless asked
+with `--allow-value-rounding`. The integer
+names, `Date`, `Date32` and the serial types need no reading: the host reads
+them as YDB spells them.
 
 A host that does not list `engine.rounding-readings` receives the conditions
 without the readings. It plans each type change the provider reports and

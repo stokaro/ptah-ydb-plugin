@@ -311,6 +311,9 @@ func hostApplyRebuild(c *qt.C, directory, source string) (string, error) {
 // A change of a table with a Serial key that only a rebuild makes is refused
 // while planning even when the operator asks for a rebuild: the new table's
 // sequence would start at 1 under the copied rows. The table keeps its rows.
+// The change takes the note from Utf8 to String, which keeps every value, so
+// the key is the only reason to refuse it: a host that reads YDB's type names
+// refuses Utf8 under a number first, while a row holds text.
 func TestHostSerialRebuild_FailurePath(t *testing.T) {
 	c := testcheck.New(t)
 	opened, directory, database := serialFixture(c)
@@ -318,7 +321,7 @@ func TestHostSerialRebuild_FailurePath(t *testing.T) {
 	c.Assert(err, qt.IsNil, qt.Commentf("%s", output))
 	orders := path.Join(database, directory, "orders")
 	c.Assert(serialIDs(c, opened, orders, "a"), qt.DeepEquals, []int64{100})
-	retyped := strings.Replace(hostSerials(directory, "5", "3", ""), `name="note" type="Utf8"`, `name="note" type="Int64"`, 1)
+	retyped := strings.Replace(hostSerials(directory, "5", "3", ""), `name="note" type="Utf8"`, `name="note" type="String"`, 1)
 	output, err = hostApplyRebuild(c, directory, retyped)
 	c.Assert(err, qt.IsNotNil, qt.Commentf("%s", output))
 	c.Assert(output, qt.Matches, `(?s).*rebuilding table "`+directory+`/orders": column "id" takes its values from a sequence\. The new table's sequence would start at 1 `+

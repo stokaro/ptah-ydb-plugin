@@ -57,12 +57,11 @@ func removalFixture(c *qt.C) (directory, declaration string) {
 // replacement row: a generation that drops a view, revokes a grant and takes a
 // member out of a group rates the DROP VIEW destructive and the other two
 // warnings, with the host's reasons, in the safety report it writes beside
-// the files. --check-destructive refuses that generation, whose one
-// destructive statement is the DROP VIEW. The user states an empty member_of,
-// which is what makes the declaration own its memberships: a role that states
-// none keeps every membership the server holds, and nothing is revoked. The
-// report lists the statements in plan order, and the host removes a
-// membership with the other membership changes, after the view is dropped.
+// the files. The user states an empty member_of, which is what makes the
+// declaration own its memberships: a role that states none keeps every
+// membership the server holds, and nothing is revoked. The report lists the
+// statements in plan order, and the host removes a membership with the other
+// membership changes, after the view is dropped.
 func TestHostRatesYDBRemovals_HappyPath(t *testing.T) {
 	c := testcheck.New(t)
 	directory, declaration := removalFixture(c)
@@ -79,7 +78,6 @@ func TestHostRatesYDBRemovals_HappyPath(t *testing.T) {
 		Assessments []removalVerdict `json:"assessments"`
 	}
 	c.Assert(json.Unmarshal(content, &report), qt.IsNil, qt.Commentf("%s", content))
-	_, checked, checkErr := hostGenerateOutput(c, directory, "yaml", declaration, "--check-destructive")
 
 	c.Assert(report.Highest, qt.Equals, "destructive")
 	c.Assert(report.Assessments, qt.DeepEquals, []removalVerdict{
@@ -87,6 +85,24 @@ func TestHostRatesYDBRemovals_HappyPath(t *testing.T) {
 		{"*ast.DropViewNode", "destructive", "DROP VIEW removes a definition the plan cannot restore, and every query that reads the view fails"},
 		{"*ast.RevokeRoleMembershipNode", "warning", "removing a member from a role takes away the privileges it held through the role"},
 	})
-	c.Assert(checkErr, qt.IsNotNil)
-	c.Assert(checked, qt.Contains, "destructive migration statements")
+}
+
+// --check-destructive refuses the generation TestHostRatesYDBRemovals_HappyPath
+// rates and writes no file. The refusal names the one destructive statement,
+// the DROP VIEW, with the host's reason and the flag that allows it; the
+// REVOKE and the membership removal are warnings, and it names neither.
+func TestHostCheckDestructiveRefusesAYDBRemoval_FailurePath(t *testing.T) {
+	c := testcheck.New(t)
+	requireHostNamesDestructiveStatements(c)
+	directory, declaration := removalFixture(c)
+
+	migrations, checked, err := hostGenerateOutput(c, directory, "yaml", declaration, "--check-destructive")
+	written, globErr := filepath.Glob(filepath.Join(migrations, "*"))
+
+	c.Assert(err, qt.IsNotNil, qt.Commentf("%s", checked))
+	c.Assert(checked, qt.Equals, "error: the generated migration holds destructive statements, and --check-destructive refuses them; "+
+		"rerun with --allow-destructive after review: DROP VIEW `"+directory+"/v` (DROP VIEW removes a definition the plan cannot restore, "+
+		"and every query that reads the view fails)\n")
+	c.Assert(globErr, qt.IsNil)
+	c.Assert(written, qt.HasLen, 0)
 }

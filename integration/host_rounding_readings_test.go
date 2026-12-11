@@ -21,25 +21,31 @@ import (
 // host that predates it does not.
 
 // The reading shows that the change keeps every value, so `migrations
-// generate` writes the rebuild without a check, and `migrations up` changes
-// the type and keeps the row. Int32 under Utf8 is text of the number;
-// Interval64 and Interval keep microseconds both ways, a value out of the
-// narrower range reads NULL and fails the copy; Datetime64 and Datetime keep
-// whole seconds. Without its reading Utf8 or Interval64 is a name the host
-// reads no values of, and the generation is refused; a bare Interval or
-// Datetime64 is read with fewer or more digits than it keeps, and the up file
-// carries a check that cannot fail.
+// generate` writes the rebuild without a check in the up file, and
+// `migrations up` changes the type and keeps the row. Int32 under Utf8 is text
+// of the number; Interval64 keeps the microseconds of an Interval and nine
+// digits of days where Interval keeps five; Datetime64 keeps the whole seconds
+// of a Datetime over a wider range. The down file of a wide type takes the
+// column back to the narrower one, which holds fewer values, so it carries a
+// check that each value survives the narrower type. The down file of Int32
+// under Utf8 casts the text back to Int32; the check that direction lacks is
+// stokaro/ptah#7416, so the row asserts the cast and nothing about a check.
+// Without its reading Utf8 or Interval64 is a name the host reads
+// no values of, and the generation is refused; a bare Interval or Datetime64
+// is read with fewer or more digits than it keeps, and the up file carries a
+// check that cannot fail.
 func TestHostReadsAChangeAReadingKeeps_HappyPath(t *testing.T) {
 	tests := []struct {
-		name, from, to, value, needs, want string
+		name, from, to, value, needs, want, down string
 	}{
-		{name: "an integer under text", from: "Int32", to: "Utf8", value: "7", want: "Optional<Utf8>"},
+		{name: "an integer under text", from: "Int32", to: "Utf8", value: "7", want: "Optional<Utf8>",
+			down: "CAST(`n` AS Int32)"},
 		{name: "an interval under a wide interval", from: "Interval", to: "Interval64", value: "Interval('PT1.123456S')",
-			needs: "wide_date_time_types", want: "Optional<Interval64>"},
-		{name: "a wide interval under an interval", from: "Interval64", to: "Interval", value: "Interval64('PT1.123456S')",
-			needs: "wide_date_time_types", want: "Optional<Interval>"},
-		{name: "a wide datetime under a datetime", from: "Datetime64", to: "Datetime", value: "Datetime64('2024-01-01T10:00:00Z')",
-			needs: "wide_date_time_types", want: "Optional<Datetime>"},
+			needs: "wide_date_time_types", want: "Optional<Interval64>",
+			down: "`n` IS DISTINCT FROM CAST(CAST(`n` AS Interval) AS Interval64)"},
+		{name: "a datetime under a wide datetime", from: "Datetime", to: "Datetime64", value: "Datetime('2024-01-01T10:00:00Z')",
+			needs: "wide_date_time_types", want: "Optional<Datetime64>",
+			down: "`n` IS DISTINCT FROM CAST(CAST(`n` AS Datetime) AS Datetime64)"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -53,7 +59,7 @@ func TestHostReadsAChangeAReadingKeeps_HappyPath(t *testing.T) {
 
 			c.Assert(up, qt.Contains, "CAST(`n` AS "+test.to+")")
 			c.Assert(up, qt.Not(qt.Contains), "+ptah check")
-			c.Assert(down, qt.Not(qt.Contains), "+ptah check")
+			c.Assert(down, qt.Contains, test.down)
 			c.Assert(err, qt.IsNil, qt.Commentf("up:\n%s", applied))
 			c.Assert(heldColumnTypes(c, f.opened, absolute)["n"], qt.Equals, test.want)
 			c.Assert(f.count(c, "SELECT COUNT(*) FROM `"+absolute+"` WHERE `n` IS NOT NULL"), qt.Equals, int64(1))
@@ -184,6 +190,29 @@ func TestHostRefusesAChangeToATypeWithoutAReading_FailurePath(t *testing.T) {
 	c.Assert(refused, qt.Contains, `refusing a type change that converts from or to a type Ptah reads no values of while the table holds values it would change: column "n" of table "`+directory+`.items" from Int32 to Json, where 1 row holds a value that Ptah cannot tell the new type keeps.`)
 	c.Assert(up+down, qt.Equals, "")
 	c.Assert(heldColumnTypes(c, f.opened, absolute)["n"], qt.Equals, "Optional<Int32>")
+}
+
+// Utf8 reads as text, and YQL's CAST parses text into a number: '0.1234567891'
+// reads 0.12345679 under Float, and 'x' reads NULL under Int64. The types do
+// not tell which text the number keeps, so with readings stated the host
+// reads no values of the change and, while a row holds text, refuses it unless
+// asked to round, even where the text converts exactly. `schema apply` names
+// the column and the flag, and the table keeps its type and its row.
+func TestHostRefusesTextUnderANumber_FailurePath(t *testing.T) {
+	c := testcheck.New(t)
+	requireHostNegotiates(c, provider.RoundingReadingsFeature)
+	directory, absolute, after, f := hostRebuildFixtureOf(c, "Utf8", "Int64", "(1l, '5'u)")
+
+	refused, err := hostCommand(c, "schema", "apply", "--db-url", os.Getenv("PTAH_YDB_TEST_URL"), "--root-dir", after, "--schemas", directory,
+		"--auto-approve", "--tx-mode", "none", "--allow-table-rebuild")
+
+	c.Assert(err, qt.IsNotNil, qt.Commentf("schema apply:\n%s", refused))
+	c.Assert(refused, qt.Contains, "refusing a type change that converts from or to a type Ptah reads no values of while the table holds values it would change")
+	c.Assert(refused, qt.Contains, `column "n" of table "`+directory+`.items" from Utf8 to Int64 (the server parses text into a number or a time`)
+	c.Assert(refused, qt.Contains, "where 1 row holds a value that Ptah cannot tell the new type keeps")
+	c.Assert(refused, qt.Contains, "or ask for the change with --allow-value-rounding")
+	c.Assert(heldColumnTypes(c, f.opened, absolute)["n"], qt.Equals, "Optional<Utf8>")
+	c.Assert(f.count(c, "SELECT COUNT(*) FROM `"+absolute+"` WHERE `n` = '5'u"), qt.Equals, int64(1))
 }
 
 // YDB's CAST takes no Float back to a Datetime, so the host reads no values of

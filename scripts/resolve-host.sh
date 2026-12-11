@@ -52,9 +52,14 @@ want_minor=$(jq -r '.min_contract.minor' <<<"$manifest")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Newest first; drafts and prereleases are not releases users install.
+# Highest version first; drafts and prereleases are not releases users
+# install. The API lists releases by creation date, so a patch release of an
+# older line, such as v0.35.2 published after v0.40.0, would come first and
+# stand in for the newest release.
 tags=$(gh api 'repos/stokaro/ptah/releases?per_page=30' \
-	--jq '[.[] | select((.draft | not) and (.prerelease | not)) | .tag_name] | .[]')
+	--jq '[.[] | select((.draft | not) and (.prerelease | not)) | .tag_name
+		| select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))]
+		| sort_by(ltrimstr("v") | split(".") | map(tonumber)) | reverse | .[]')
 
 while read -r tag; do
 	[[ -n "$tag" ]] || continue

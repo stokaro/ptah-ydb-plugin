@@ -27,6 +27,12 @@ const releaseHostSDK = "v0.30.0"
 // host adapter carries into DBML and JSON export diagnostics.
 const omissionCountsHostSDK = "v0.35.0"
 
+// destructiveRefusalHostSDK is the provider SDK version of the first hosts
+// whose --check-destructive refusal names the first destructive statement and
+// why it is destructive. The host change merged with the bump to this SDK
+// (stokaro/ptah#7259); Ptah v0.40.0, built with v0.49.0, names neither.
+const destructiveRefusalHostSDK = "v0.50.0"
+
 // documentIndexRenameChange is the host change that pairs an index renamed
 // between two SQL documents, which Ptah v0.23.0 plans as a drop and an add.
 const documentIndexRenameChange = "the pairing of an index renamed between two SQL documents, which Ptah v0.23.0 plans as a drop and an add"
@@ -54,6 +60,19 @@ func requireHostOmissionCounts(c *qt.C) {
 	version := hostSDKVersion(c)
 	if semver.Compare(version, omissionCountsHostSDK) < 0 {
 		c.Skipf("the selected host is built with provider SDK %s, before omission counts in %s", version, omissionCountsHostSDK)
+	}
+}
+
+// requireHostNamesDestructiveStatements runs a test of the wording of the
+// --check-destructive refusal only with a host built against
+// destructiveRefusalHostSDK or a later SDK, as requireHostOmissionCounts does
+// for its fields.
+func requireHostNamesDestructiveStatements(c *qt.C) {
+	c.Helper()
+	version := hostSDKVersion(c)
+	if semver.Compare(version, destructiveRefusalHostSDK) < 0 {
+		c.Skipf("the selected host is built with provider SDK %s, before the refusal that names the destructive statements in %s",
+			version, destructiveRefusalHostSDK)
 	}
 }
 

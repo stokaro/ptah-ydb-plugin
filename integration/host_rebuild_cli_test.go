@@ -85,13 +85,16 @@ func TestHostSchemaApplyRebuildsWhenAsked_HappyPath(t *testing.T) {
 // and the old table keeps its type and its rows. The host's embedded engine
 // printed YDB's answer, the copy's check that names the table and the column;
 // through a provider the run stops after the creation of the new table, with
-// the same sentence in the reason.
+// the same sentence in the reason. The apply asks for the change with
+// --allow-value-rounding, so a host that reads YDB's type names does not
+// refuse text under a number before the copy runs
+// (TestHostRefusesTextUnderANumber_FailurePath).
 func TestHostSchemaApplyNamesTheColumnARebuildCannotConvert_FailurePath(t *testing.T) {
 	c := testcheck.New(t)
 	directory, absolute, after, f := hostRebuildFixtureOf(c, "TEXT", "BIGINT", "(1l, 'x'u), (2l, '5'u)")
 
 	failure, err := hostCommand(c, "schema", "apply", "--db-url", os.Getenv("PTAH_YDB_TEST_URL"), "--root-dir", after, "--schemas", directory,
-		"--auto-approve", "--tx-mode", "none", "--allow-table-rebuild")
+		"--auto-approve", "--tx-mode", "none", "--allow-table-rebuild", "--allow-value-rounding")
 
 	c.Assert(err, qt.IsNotNil, qt.Commentf("schema apply --allow-table-rebuild:\n%s", failure))
 	c.Assert(failure, qt.Contains, "provider execution: PARTIAL (1 units confirmed applied): YDB refused the statement: "+
