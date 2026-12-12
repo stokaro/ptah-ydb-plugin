@@ -119,7 +119,8 @@ session and loads no source file.
 Each table declaration is compiled with the CREATE rules, so validation refuses
 what planning would refuse: a missing or unknown key column, a type with no YDB
 counterpart, a table without columns, populated declaration fields and facets
-the provider does not carry (including common indexes), and invalid names. Access
+the provider does not carry (including common indexes and a primary key name),
+and invalid names. Access
 requirements and temporary tables are valid declarations that only CREATE
 refuses, so validation accepts them. A setting the target takes only with a
 capability is refused where the request's capabilities lack it: the settings of
@@ -165,17 +166,8 @@ layouts, bloom filters, read replicas, and tiering. Column families and typed
 literal defaults come from native column facets. Missing creation settings
 request server defaults. The common and native primary key declarations must
 agree on order. A declaration that orders no key, such as a YAML table with
-two columns marked `primary: true`, is keyed by the columns it marks primary in
-the order it declares them, as the host's embedded engine keys it; one that
-marks none is refused.
-
-A YDB primary key is a clause of the table and has no name, so a declaration
-that names it, such as `CONSTRAINT items_pk PRIMARY KEY (id)`, is refused
-before anything is planned, in the words the host uses for ClickHouse:
-
-```text
-table "app/items" declares primary key "items_pk", and ydb keeps no name for a primary key, which is a clause of the table, so the key cannot carry the name; remove the name
-```
+two columns marked `primary: true`, is keyed by its primary columns in declared
+order, as the host's embedded engine keys it; one that marks none is refused.
 
 A family's cache mode travels as field 6 of the request's family, its upstream
 wire number, which the pinned Go bindings do not declare and keep as an unknown
