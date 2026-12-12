@@ -169,6 +169,14 @@ two columns marked `primary: true`, is keyed by the columns it marks primary in
 the order it declares them, as the host's embedded engine keys it; one that
 marks none is refused.
 
+A YDB primary key is a clause of the table and has no name, so a declaration
+that names it, such as `CONSTRAINT items_pk PRIMARY KEY (id)`, is refused
+before anything is planned, in the words the host uses for ClickHouse:
+
+```text
+table "app/items" declares primary key "items_pk", and ydb keeps no name for a primary key, which is a clause of the table, so the key cannot carry the name; remove the name
+```
+
 A family's cache mode travels as field 6 of the request's family, its upstream
 wire number, which the pinned Go bindings do not declare and keep as an unknown
 field; the operation payload writes it as the family's `cacheMode`, its
