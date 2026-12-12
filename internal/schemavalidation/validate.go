@@ -101,8 +101,11 @@ func validateTables(ctx context.Context, tables []*protocol.ValidationTable, fea
 			}
 			declaration = commonobject.WithoutComments(declaration)
 		}
-		if refused, err := declarationRefusal(table.Subject, declaration, name, caps); err != nil {
-			add(refused, kindTable, name, "", "%s", err)
+		if err := tablecreate.ValidateDeclaration(table.Subject, declaration, caps); err != nil {
+			if tablecreate.IsUnsupported(err) {
+				code = protocol.SchemaDiagnostic_UNSUPPORTED_FEATURE
+			}
+			add(code, kindTable, name, "", "%s", err)
 			continue
 		}
 		database, path, err := tablecreate.TablePath(table.Subject)
@@ -131,25 +134,6 @@ func validateTables(ctx context.Context, tables []*protocol.ValidationTable, fea
 		}
 	}
 	return paths, nil
-}
-
-// declarationRefusal returns why YDB cannot create declaration, the table
-// named name, and the diagnostic code that says so, or a nil error. A YDB
-// primary key is a clause of CREATE TABLE and has no name of its own, so a
-// declared name is refused in the words the host uses for an engine whose
-// grammar has no named primary key.
-func declarationRefusal(subject *protocol.ComparisonIdentity, declaration *protocol.DeclaredTable, name string,
-	caps map[string]bool,
-) (protocol.SchemaDiagnostic_Code, error) {
-	if key := declaration.GetPrimaryKeyName(); key != "" {
-		return protocol.SchemaDiagnostic_UNSUPPORTED_FEATURE, fmt.Errorf("table %q declares primary key %q, and ydb keeps no "+
-			"name for a primary key, which is a clause of the table, so the key cannot carry the name; remove the name", name, key)
-	}
-	err := tablecreate.ValidateDeclaration(subject, declaration, caps)
-	if tablecreate.IsUnsupported(err) {
-		return protocol.SchemaDiagnostic_UNSUPPORTED_FEATURE, err
-	}
-	return protocol.SchemaDiagnostic_INVALID_SCHEMA, err
 }
 
 func tableName(table *protocol.DeclaredTable) string {

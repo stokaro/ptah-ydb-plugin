@@ -73,7 +73,7 @@ func compile(owner *protocol.Reference, table *protocol.DeclaredTable, caps map[
 	if err := validateOwner(owner); err != nil {
 		return nil, nil, err
 	}
-	key, err := declaredKey(table)
+	key, err := declaredKey(owner, table)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -218,7 +218,16 @@ func compileRowColumns(result *Ydb_Table.CreateTableRequest, table *protocol.Dec
 // the key and as the parts a SQL schema writes it in. A YDB key part is a
 // column and nothing else, so a part with a prefix or a direction is
 // refused, and so are parts that name other columns than the key does.
-func declaredKey(table *protocol.DeclaredTable) ([]string, error) {
+// declaredKey returns the key columns of the table owner names. A YDB primary
+// key is a clause of CREATE TABLE and has no name of its own, so a declared
+// name is refused in the words the host uses for an engine whose grammar has
+// no named primary key, rather than by the check of fields the provider does
+// not carry, which says nothing about the cause.
+func declaredKey(owner *protocol.Reference, table *protocol.DeclaredTable) ([]string, error) {
+	if name := table.GetPrimaryKeyName(); name != "" {
+		return nil, unsupported("table %q declares primary key %q, and ydb keeps no name for a primary key, which is a "+
+			"clause of the table, so the key cannot carry the name; remove the name", tableLabel(owner), name)
+	}
 	key := slices.Clone(table.GetPrimaryKey())
 	if len(table.GetPrimaryKeyParts()) == 0 {
 		return key, nil
