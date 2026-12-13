@@ -95,7 +95,7 @@ func CompileColumnTable(owner *protocol.Reference, table *protocol.DeclaredTable
 	if err := validateOwner(owner); err != nil {
 		return nil, err
 	}
-	key, err := declaredKey(table)
+	key, err := declaredKey(owner, table)
 	if err != nil {
 		return nil, err
 	}

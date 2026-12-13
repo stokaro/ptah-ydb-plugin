@@ -319,3 +319,31 @@ func TestCompileNativeIndexSet(t *testing.T) {
 	c.Assert(err, qt.ErrorMatches, `index "by_value": the native index set states a global index, and a new table takes its global indexes from the common declaration`)
 	c.Assert(global, qt.IsNil)
 }
+
+// A YDB primary key is a clause of the table and has no name, so planning a
+// row table or a column table refuses a declared name in the words schema
+// validation reports, as a feature the provider cannot carry. Without the
+// refusal the generic check of unknown fields refuses the name and says
+// nothing about the cause.
+func TestCompileRefusesANamedPrimaryKey_FailurePath(t *testing.T) {
+	const want = `table "app/records" declares primary key "records_pk", and ydb keeps no name for a primary key, ` +
+		`which is a clause of the table, so the key cannot carry the name; remove the name`
+	t.Run("a row table", func(t *testing.T) {
+		c := testcheck.New(t)
+		table := declaration()
+		table.PrimaryKeyName = "records_pk"
+		result, err := tablecreate.Compile(owner(), table, nil)
+		c.Assert(err, qt.ErrorMatches, want)
+		c.Assert(tablecreate.IsUnsupported(err), qt.IsTrue)
+		c.Assert(result, qt.IsNil)
+	})
+	t.Run("a column table", func(t *testing.T) {
+		c := testcheck.New(t)
+		table := columnDeclaration(c, `{}`)
+		table.PrimaryKeyName = "records_pk"
+		result, err := tablecreate.CompileColumnTable(owner(), table, nil)
+		c.Assert(err, qt.ErrorMatches, want)
+		c.Assert(tablecreate.IsUnsupported(err), qt.IsTrue)
+		c.Assert(result, qt.IsNil)
+	})
+}

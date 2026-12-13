@@ -126,6 +126,14 @@ func TestValidateSchema_Diagnostics(t *testing.T) {
 			misdirected.Declaration.PrimaryKey = []string{"nope"}
 			return newRequest(misdirected)
 		}, protocol.SchemaDiagnostic_INVALID_SCHEMA, "table", "misdirected", `invalid YDB primary key column`},
+		// A YDB primary key is a clause of the table and has no name, so a
+		// declared name is refused in the host's words rather than dropped.
+		{"a named primary key", func() *protocol.ValidateSchemaRequest {
+			named := keyed("app", "items")
+			named.Declaration.PrimaryKeyName = "items_pk"
+			return newRequest(named)
+		}, protocol.SchemaDiagnostic_UNSUPPORTED_FEATURE, "table", "app/items",
+			`table "app/items" declares primary key "items_pk", and ydb keeps no name for a primary key, which is a clause of the table, so the key cannot carry the name; remove the name`},
 		{"a vector index", func() *protocol.ValidateSchemaRequest {
 			indexed := keyed("", "indexed")
 			indexed.Declaration.Indexes = []*protocol.DeclaredIndex{{Name: "by_body", Fields: []string{"body"}, Type: "vector_kmeans_tree"}}
