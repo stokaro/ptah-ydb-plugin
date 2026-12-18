@@ -12,10 +12,11 @@ import (
 	"github.com/stokaro/ptah-ydb-plugin/internal/testcheck"
 )
 
-// A Go source whose table the provider cannot create is refused when the host
-// projects the creation, and a host that negotiates errors.reasons prints the
-// provider's reason after the code: the table, and what the provider does not
-// create. The refused run writes nothing.
+// A Go source whose table the provider cannot create is refused by the
+// provider's schema validation, and a host that negotiates errors.reasons
+// prints the table before the provider's reason, which says what the provider
+// does not create, and reports the run as a refused declaration. The refused
+// run writes nothing.
 func TestHostPrintsTheReasonOfARefusedCreation_FailurePath(t *testing.T) {
 	c := testcheck.New(t)
 	host, manifest := hostManifest(c)
@@ -29,8 +30,9 @@ func TestHostPrintsTheReasonOfARefusedCreation_FailurePath(t *testing.T) {
 		"\t//ptah:schema:field name=\"price\" type=\"BIGINT\"\n\tPrice int64\n}\n"
 	output, err := hostApply(c, directory, source)
 	c.Assert(err, qt.IsNotNil)
-	c.Assert(output, qt.Matches, `(?s).*provider project table creations failed \(InvalidArgument\): table [^ ]+/items: `+
+	c.Assert(output, qt.Matches, `(?s).*compare database schema: table "[^"]+/items": `+
 		`YDB table creation does not support ptah\.provider\.experimental\.DeclaredTable\.constraints.*`)
+	c.Assert(output, qt.Contains, `"code": "declaration-refused"`)
 	c.Assert(output, qt.Not(qt.Contains), "price > 0")
 	session, err := nativeapi.OpenTable(c.Context(), opened.Driver)
 	c.Assert(err, qt.IsNil)
