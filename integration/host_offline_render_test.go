@@ -65,7 +65,7 @@ func TestHostRendersACompositeKeyInEverySpelling_HappyPath(t *testing.T) {
 }
 
 // A declaration the provider cannot render fails the offline render with
-// exit 2, names what it cannot hold, and writes no table: an expression
+// exit 2, names the table and what it cannot hold, and writes no table: an expression
 // default, a foreign key, and an index method YDB has no counterpart for,
 // which the built-in engine refused for its included columns. The words are
 // the provider's for the outcome the built-in engine had. Ported from the
@@ -83,12 +83,12 @@ func TestHostRendersYDBOffline_FailurePath(t *testing.T) {
 	}{
 		{"an expression default", "package entities\n\n//ptah:schema:table name=\"products\"\ntype Product struct {\n" + key +
 			"\t//ptah:schema:field name=\"created_at\" type=\"TIMESTAMP\" not_null=\"true\" default_expr=\"CURRENT_TIMESTAMP\"\n\tCreatedAt string\n}\n",
-			"error: error rendering ydb schema: expression defaults require expression_defaults, unavailable on this YDB target"},
+			"error: error rendering ydb schema: table \"products\": expression defaults require expression_defaults, unavailable on this YDB target"},
 		{"a foreign key", "package entities\n\n//ptah:schema:table name=\"users\"\ntype User struct {\n" + key + "}\n\n" +
 			"//ptah:schema:table name=\"posts\"\ntype Post struct {\n" + key + "\t//ptah:schema:field name=\"user_id\" type=\"Int64\" foreign=\"users(id)\"\n\tUserID int64\n}\n",
-			"error: error rendering ydb schema: YDB table creation does not support ptah.provider.experimental.DeclaredColumn.foreign_reference"},
-		{"a hash index with included columns", accounts("HASH"), `error: error rendering ydb schema: index "idx_email": index method "HASH" has no YDB counterpart`},
-		{"a gin index with included columns", accounts("GIN"), `error: error rendering ydb schema: index "idx_email": index method "GIN" has no YDB counterpart`},
+			"error: error rendering ydb schema: table \"posts\": YDB table creation does not support ptah.provider.experimental.DeclaredColumn.foreign_reference"},
+		{"a hash index with included columns", accounts("HASH"), `error: error rendering ydb schema: table "accounts": index "idx_email": index method "HASH" has no YDB counterpart`},
+		{"a gin index with included columns", accounts("GIN"), `error: error rendering ydb schema: table "accounts": index "idx_email": index method "GIN" has no YDB counterpart`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			c := testcheck.New(t)
