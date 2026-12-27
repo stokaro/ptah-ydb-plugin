@@ -24,7 +24,8 @@ func rollbackViews(directory, bodies string) string {
 // A generated down migration restores the views the database held before the
 // forward change. It drops the new view, recreates the removed one, and
 // restores the changed view's old query by dropping and recreating it. The
-// server's descriptions and the next host plan agree after each direction.
+// server's descriptions and the next host plan agree after each direction. The
+// forward migration drops a view for good, so it runs with --allow-destructive.
 // This ports TestPlanBidirectionalSchemaDiff_YDBViewsRollBack through the host
 // binary and a server instead of constructing a diff in the deleted engine.
 func TestHostRollsBackAddedRemovedAndChangedViews_HappyPath(t *testing.T) {
@@ -41,7 +42,7 @@ func TestHostRollsBackAddedRemovedAndChangedViews_HappyPath(t *testing.T) {
 	c.Assert(createErr, qt.IsNil, qt.Commentf("%s", created))
 
 	migrations, _, down := hostGenerate(c, directory, "yaml", after)
-	applied, upErr := hostMigrate(c, directory, migrations, "migrations", "up")
+	applied, upErr := hostMigrate(c, directory, migrations, "migrations", "up", "--allow-destructive")
 	c.Assert(upErr, qt.IsNil, qt.Commentf("%s", applied))
 	c.Assert(hostPlanned(c, directory, "yaml", after), qt.HasLen, 0)
 	c.Assert(storedView(c, opened, path.Join(database, directory, "fresh")), qt.Equals, baseQuery)
